@@ -1,0 +1,60 @@
+name: CI/CD
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+
+jobs:
+  # 1. Testet automatike
+  teste:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: {pjesa: [api-teste, spark-teste]}
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.test.yml run --rm --build ${{ matrix.pjesa }}
+
+  # 2. Manifestet e Kubernetes kontrollohen që janë të vlefshme
+  kubernetes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cp .env.example k8s/secrets.env && kubectl kustomize k8s > rendered.yaml
+      - run: docker run --rm -v "$PWD:/w" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /w/rendered.yaml
+
+  # 3. I gjithë sistemi niset dhe përpunimi me Spark duhet të përfundojë
+  sistemi:
+    needs: teste
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/setup_env.py && chmod 777 data
+      - run: docker compose up -d --build
+      - name: Prit Spark-un
+        run: |
+          for i in $(seq 60); do
+            docker compose logs spark | grep -q "Përpunimi përfundoi" && exit 0
+            sleep 5
+          done
+          docker compose logs; exit 1
+      - run: curl -sf http://localhost:8080/api/shendeti
+
+  # 4. Dorëzimi: imazhet e testuara publikohen në GitHub Container Registry
+  publiko:
+    if: github.event_name == 'push'
+    needs: [sistemi, kubernetes]
+    runs-on: ubuntu-latest
+    permissions: {contents: read, packages: write}
+    strategy:
+      matrix: {pjesa: [api, spark]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}"}
+      - id: emri
+        run: echo "repo=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.pjesa }}
+          push: true
+          tags: ghcr.io/${{ steps.emri.outputs.repo }}/${{ matrix.pjesa }}:latest

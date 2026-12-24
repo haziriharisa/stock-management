@@ -1,0 +1,32 @@
+# Mjedis testimi i izoluar: bazë e përkohshme në memorie, nuk prek të dhënat demo.
+# Nisja: docker compose -f docker-compose.test.yml run --rm api-teste
+#        docker compose -f docker-compose.test.yml run --rm spark-teste
+name: stockflow-teste
+
+x-env: &env
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: test
+  POSTGRES_USER: test
+  POSTGRES_PASSWORD: vetem-per-teste
+  JWT_SECRET: vetem-per-teste-vetem-per-teste-0000
+  DEMO_PASSWORD_MENAXHER: menaxher-test
+  DEMO_PASSWORD_PUNONJES: punonjes-test
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment: *env
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U test -d test"], interval: 1s, retries: 30}
+
+  api-teste:
+    build: api
+    environment: *env
+    volumes: ["./api:/srv:ro"]          # testohet kodi aktual pa rindërtuar imazhin
+    command: ["pytest"]
+    depends_on: {postgres: {condition: service_healthy}}
+
+  spark-teste:
+    build: spark
+    volumes: ["./spark:/srv:ro"]
+    command: ["pytest"]

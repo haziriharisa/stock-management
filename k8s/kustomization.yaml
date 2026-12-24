@@ -1,0 +1,18 @@
+# Nisja: cp .env k8s/secrets.env && kubectl apply -k k8s
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: stockflow
+resources:
+  - namespace.yaml
+  - infrastruktura.yaml
+  - aplikacioni.yaml
+secretGenerator:
+  - name: sekretet           # k8s/secrets.env është kopje e .env dhe nuk ruhet në Git
+    envs: [secrets.env]
+configMapGenerator:
+  - name: konfigurimi
+    literals:
+      - POSTGRES_HOST=postgres
+      - KAFKA_BOOTSTRAP=kafka:9092
+generatorOptions:
+  disableNameSuffixHash: true

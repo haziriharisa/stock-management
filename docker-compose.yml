@@ -1,0 +1,72 @@
+# Nisja: python3 scripts/setup_env.py && docker compose up -d --build
+name: stockflow-thjeshte
+
+x-db: &db
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:?ekzekuto python3 scripts/setup_env.py}
+  POSTGRES_USER: ${POSTGRES_USER:?}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+
+services:
+  postgres:
+    image: postgres:16.8-alpine
+    environment:
+      <<: *db
+      TZ: Europe/Belgrade
+      PGTZ: Europe/Belgrade
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:3.9.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms256m
+
+  # API + ndërfaqja web
+  api:
+    build: api
+    image: stockflow-api
+    environment:
+      <<: *db
+      JWT_SECRET: ${JWT_SECRET:?}
+      DEMO_PASSWORD_MENAXHER: ${DEMO_PASSWORD_MENAXHER:?}
+      DEMO_PASSWORD_PUNONJES: ${DEMO_PASSWORD_PUNONJES:?}
+      KAFKA_BOOTSTRAP: kafka:9092
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8000"]
+    depends_on: {postgres: {condition: service_healthy}, kafka: {condition: service_started}}
+    restart: unless-stopped
+
+  # Stream processing: Kafka → alarmet
+  consumer:
+    image: stockflow-api
+    command: ["python", "-m", "app.consumer"]
+    environment:
+      <<: *db
+      KAFKA_BOOTSTRAP: kafka:9092
+    depends_on: [api, kafka]
+    restart: unless-stopped
+
+  # Batch processing: Spark ETL + FP-Growth + ML. Punon një herë dhe mbyllet.
+  spark:
+    build: spark
+    image: stockflow-spark
+    environment: *db
+    volumes: ["./data:/data"]
+    depends_on: [api]
+    mem_limit: 2g
+    restart: "no"
+
+volumes:
+  pgdata:

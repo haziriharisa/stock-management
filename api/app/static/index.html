@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StockFlow</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="chart.umd.min.js"></script>
+</head>
+<body>
+  <!-- Kyçja -->
+  <section id="hyrja" class="hyrja">
+    <form id="forma-hyrjes" class="karta">
+      <h1>StockFlow</h1>
+      <p class="zbehur">Menaxhimi i stokut</p>
+      <label>Përdoruesi <input name="username" value="menaxher" required></label>
+      <label>Fjalëkalimi <input name="password" type="password" required></label>
+      <button>Hyr</button>
+      <p id="gabimi-hyrjes" class="gabim"></p>
+    </form>
+  </section>
+
+  <!-- Aplikacioni -->
+  <div id="aplikacioni" hidden>
+    <header>
+      <strong>StockFlow</strong>
+      <nav id="menyja"></nav>
+      <span id="perdoruesi" class="zbehur"></span>
+      <button id="dil" class="dyte">Dil</button>
+    </header>
+    <main id="faqja"></main>
+  </div>
+
+  <div id="njoftimi" class="njoftim" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

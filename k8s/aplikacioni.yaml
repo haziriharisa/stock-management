@@ -1,0 +1,67 @@
+# API (2 replika + shkallëzim automatik), konsumatori i Kafka-s dhe Spark si Job.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: api}
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: api}}
+  template:
+    metadata: {labels: {app: api}}
+    spec:
+      containers:
+        - name: api
+          image: stockflow-api:local
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          envFrom: [{secretRef: {name: sekretet}}, {configMapRef: {name: konfigurimi}}]
+          readinessProbe: {httpGet: {path: /api/shendeti, port: 8000}}
+          resources: {requests: {cpu: 100m, memory: 128Mi}, limits: {memory: 384Mi}}
+---
+# Service shpërndan kërkesat ndërmjet replikave (load balancing)
+apiVersion: v1
+kind: Service
+metadata: {name: api}
+spec: {type: NodePort, selector: {app: api}, ports: [{port: 8000, nodePort: 30080}]}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: api}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - {type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: consumer}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: consumer}}
+  template:
+    metadata: {labels: {app: consumer}}
+    spec:
+      containers:
+        - name: consumer
+          image: stockflow-api:local
+          imagePullPolicy: IfNotPresent
+          command: [python, -m, app.consumer]
+          envFrom: [{secretRef: {name: sekretet}}, {configMapRef: {name: konfigurimi}}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: spark}
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: spark
+          image: stockflow-spark:local
+          imagePullPolicy: IfNotPresent
+          envFrom: [{secretRef: {name: sekretet}}, {configMapRef: {name: konfigurimi}}]
+          volumeMounts: [{name: data, mountPath: /data}]
+          resources: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: 2Gi}}
+      volumes: [{name: data, emptyDir: {}}]
