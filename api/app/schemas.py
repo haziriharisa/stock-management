@@ -1,5 +1,6 @@
 """Validimi i të dhënave hyrëse me Pydantic. Çdo fushë e gabuar kthen 422 me mesazh të qartë."""
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -38,3 +39,9 @@ class Furnizimi(BaseModel):
 class Shitja(BaseModel):
     produkt_id: int = Field(gt=0)
     sasia: int = Field(gt=0, le=1000)
+
+
+class PerdoruesiRi(BaseModel):
+    username: str = Field(pattern=r"^[a-z0-9_.]{3,30}$", description="3–30 shkronja të vogla, numra, _ ose .")
+    password: str = Field(min_length=8, max_length=200)
+    roli: Literal["admin", "menaxher", "punonjes", "depoist"]

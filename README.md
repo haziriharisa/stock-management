@@ -16,10 +16,21 @@ Hape <http://localhost:8080>. Dokumentacioni i API-së: <http://localhost:8080/d
 
 | Përdoruesi | Roli | Çfarë mund të bëjë |
 |---|---|---|
-| `menaxher` | Menaxher | Gjithçka: produktet, furnizimi, paneli, parashikimi, importet |
+| `admin` | Administrator | Gjithçka, plus krijimi dhe fshirja e përdoruesve |
+| `menaxher` | Menaxher | Produktet, furnizimi, shitjet, paneli, parashikimi, importet |
 | `punonjes` | Punonjës | Sheh produktet dhe alarmet, regjistron shitje, sheh vetëm shitjet e veta |
+| `depoist` | Depoist | Sheh produktet dhe alarmet, furnizon stokun; nuk shet dhe nuk sheh analizat |
 
-Fjalëkalimet janë në skedarin `.env` (`DEMO_PASSWORD_MENAXHER`, `DEMO_PASSWORD_PUNONJES`).
+Fjalëkalimet janë në skedarin `.env` (`DEMO_PASSWORD_ADMIN`, `DEMO_PASSWORD_MENAXHER`, `DEMO_PASSWORD_PUNONJES`, `DEMO_PASSWORD_DEPOIST`).
+
+| Veprimi | admin | menaxher | punonjes | depoist |
+|---|---|---|---|---|
+| Sheh produktet dhe alarmet | ✔ | ✔ | ✔ | ✔ |
+| Shton, ndryshon, fshin produkte | ✔ | ✔ | | |
+| Furnizon stokun | ✔ | ✔ | | ✔ |
+| Regjistron shitje | ✔ | ✔ | ✔ | |
+| Paneli, parashikimi, importet | ✔ | ✔ | | |
+| Menaxhon përdoruesit | ✔ | | | |
 
 ## Si funksionon
 
@@ -51,7 +62,7 @@ api/app/kafka_ngjarjet.py  dërgimi i ngjarjeve në Kafka
 api/app/consumer.py        konsumatori i Kafka-s → alarmet
 api/app/matja.py           matja e performancës (me/pa indeks)
 api/app/static/            ndërfaqja: index.html, app.js, style.css
-api/tests/test_api.py      19 teste të API-së
+api/tests/test_api.py      22 teste të API-së
 spark/etl.py               ETL me Spark + FP-Growth
 spark/ml.py                parashikimi, klasifikimi ABC, rekomandimi
 spark/gjenero.py           gjeneratori i të dhënave sintetike
@@ -80,7 +91,7 @@ Versionet e sakta të paketave: `api/requirements.txt` dhe `spark/requirements.t
 ## Testet dhe matjet
 
 ```bash
-docker compose -f docker-compose.test.yml run --rm --build api-teste     # 19 teste të API-së
+docker compose -f docker-compose.test.yml run --rm --build api-teste     # 22 teste të API-së
 docker compose -f docker-compose.test.yml run --rm --build spark-teste   # 5 teste të Spark/ML
 docker compose exec api python -m app.matja                              # koha e pyetjes me dhe pa indeks
 ```

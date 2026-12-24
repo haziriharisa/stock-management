@@ -4,8 +4,12 @@ CREATE TABLE IF NOT EXISTS perdoruesit (
     id            SERIAL PRIMARY KEY,
     username      TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    roli          TEXT NOT NULL CHECK (roli IN ('menaxher', 'punonjes'))
+    roli          TEXT NOT NULL
 );
+-- Rolet e lejuara. Kufizimi rikrijohet që të përditësohet edhe në një bazë ekzistuese.
+ALTER TABLE perdoruesit DROP CONSTRAINT IF EXISTS perdoruesit_roli_check;
+ALTER TABLE perdoruesit ADD CONSTRAINT perdoruesit_roli_check
+    CHECK (roli IN ('admin', 'menaxher', 'punonjes', 'depoist'));
 
 CREATE TABLE IF NOT EXISTS kategorite (
     id   SERIAL PRIMARY KEY,

@@ -3,7 +3,7 @@
 ## Si ekzekutohen
 
 ```bash
-docker compose -f docker-compose.test.yml run --rm --build api-teste     # 19 teste, ~1 s
+docker compose -f docker-compose.test.yml run --rm --build api-teste     # 22 teste, ~1 s
 docker compose -f docker-compose.test.yml run --rm --build spark-teste   # 5 teste, ~5 s
 ```
 
@@ -16,6 +16,9 @@ Testet e API-së punojnë mbi një bazë PostgreSQL të përkohshme (në memorie
 | 1 | `test_hyrja` | fjalëkalim i gabuar / përdorues që s'ekziston / i saktë | 401 / 401 / 200 me token | ✔ |
 | 2 | `test_pa_token_ose_me_token_te_rreme` | pa token; token i falsifikuar | 401, 401 | ✔ |
 | 3 | `test_punonjesi_nuk_ka_qasje_te_menaxherit` | punonjësi: shton produkt, hap panelin, furnizon | 403 për të treja | ✔ |
+| 3a | `test_depoisti_furnizon_por_nuk_shet` | depoisti: furnizim; shitje, produkt, shitjet, paneli | 200; 403 për të tjerat | ✔ |
+| 3b | `test_vetem_admini_menaxhon_perdoruesit` | lista e përdoruesve si admin / menaxher / punonjës | 200 pa hash; 403; 403 | ✔ |
+| 3c | `test_admini_krijon_dhe_fshin_perdorues` | krijo → hyr → fshij → hyr; fjalëkalim 6 shkronja; rol `shef`; fshi veten | 201, 200, 204, 401; 422; 422; 400 | ✔ |
 | 4 | `test_sql_injection_nuk_funksionon` | kërkim `' OR 1=1 --` | 200, listë bosh | ✔ |
 | 5 | `test_crud_i_produktit` | krijo `" tst-001 "` → lexo → ndrysho → fshij → lexo | SKU `TST-001`; 200; 204; 404 | ✔ |
 | 6–11 | `test_validimi_refuzon_vlera_te_gabuara` | çmimi −1 dhe 0, SKU `ABC`, emri `x`, pragu −5, kategoria 0 | 422 me emrin e fushës | ✔ |

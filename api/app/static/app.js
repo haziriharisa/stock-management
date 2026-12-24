@@ -10,7 +10,11 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<
 const euro = (v) => Number(v).toLocaleString("sq-AL", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
 const numer = (v) => Number(v).toLocaleString("sq-AL");
 const data = (v) => v ? new Date(v).toLocaleString("sq-AL", {dateStyle: "short", timeStyle: "short"}) : "";
-const eshteMenaxher = () => perdoruesi?.roli === "menaxher";
+// Të drejtat sipas rolit (të njëjtat si në server, main.py). Këtu vetëm fshehin butonat; kontrolli i vërtetë bëhet në server.
+const ka = (...rolet) => rolet.includes(perdoruesi?.roli);
+const mundMenaxhoje = () => ka("admin", "menaxher");
+const mundFurnizoje = () => ka("admin", "menaxher", "depoist");
+const mundShese = () => ka("admin", "menaxher", "punonjes");
 
 async function api(rruga, {metoda = "GET", trupi} = {}) {
   const r = await fetch("/api" + rruga, {
@@ -61,14 +65,17 @@ document.getElementById("dil").onclick = dil;
 
 // ---------- Navigimi ----------
 
+// Faqet dhe rolet që i shohin
 const FAQET = {
-  paneli:      {titulli: "Paneli",      vetemMenaxher: true,  shfaq: faqjaPaneli},
-  produktet:   {titulli: "Produktet",   vetemMenaxher: false, shfaq: faqjaProduktet},
-  shitjet:     {titulli: "Shitjet",     vetemMenaxher: false, shfaq: faqjaShitjet},
-  alarmet:     {titulli: "Alarmet",     vetemMenaxher: false, shfaq: faqjaAlarmet},
-  parashikimi: {titulli: "Parashikimi", vetemMenaxher: true,  shfaq: faqjaParashikimi},
-  importet:    {titulli: "Importet",    vetemMenaxher: true,  shfaq: faqjaImportet},
+  paneli:      {titulli: "Paneli",      rolet: ["admin", "menaxher"], shfaq: faqjaPaneli},
+  produktet:   {titulli: "Produktet",   rolet: ["admin", "menaxher", "punonjes", "depoist"], shfaq: faqjaProduktet},
+  shitjet:     {titulli: "Shitjet",     rolet: ["admin", "menaxher", "punonjes"], shfaq: faqjaShitjet},
+  alarmet:     {titulli: "Alarmet",     rolet: ["admin", "menaxher", "punonjes", "depoist"], shfaq: faqjaAlarmet},
+  parashikimi: {titulli: "Parashikimi", rolet: ["admin", "menaxher"], shfaq: faqjaParashikimi},
+  importet:    {titulli: "Importet",    rolet: ["admin", "menaxher"], shfaq: faqjaImportet},
+  perdoruesit: {titulli: "Përdoruesit", rolet: ["admin"], shfaq: faqjaPerdoruesit},
 };
+const lejohet = (id) => FAQET[id]?.rolet.includes(perdoruesi?.roli);
 
 function nis() {
   document.getElementById("hyrja").hidden = !!perdoruesi;
@@ -76,14 +83,14 @@ function nis() {
   if (!perdoruesi) return;
   document.getElementById("perdoruesi").textContent = `${perdoruesi.username} (${perdoruesi.roli})`;
   document.getElementById("menyja").innerHTML = Object.entries(FAQET)
-    .filter(([, f]) => !f.vetemMenaxher || eshteMenaxher())
+    .filter(([id]) => lejohet(id))
     .map(([id, f]) => `<a href="#${id}" data-id="${id}">${f.titulli}</a>`).join("");
   shfaqFaqen();
 }
 
 async function shfaqFaqen() {
   let id = location.hash.slice(1);
-  if (!FAQET[id] || (FAQET[id].vetemMenaxher && !eshteMenaxher())) id = eshteMenaxher() ? "paneli" : "produktet";
+  if (!lejohet(id)) id = mundMenaxhoje() ? "paneli" : "produktet";
   document.querySelectorAll("#menyja a").forEach((a) => a.classList.toggle("aktiv", a.dataset.id === id));
   grafiket.forEach((g) => g.destroy());
   grafiket = [];
@@ -151,7 +158,7 @@ async function faqjaProduktet(el, kerko = "") {
     <h2>Produktet</h2>
     <div class="rresht">
       <label>Kërko <input id="kerko" value="${esc(kerko)}" placeholder="emri ose SKU"></label>
-      ${eshteMenaxher() ? `<button id="shto">+ Produkt i ri</button>` : ""}
+      ${mundMenaxhoje() ? `<button id="shto">+ Produkt i ri</button>` : ""}
     </div>
     <div id="forma"></div>
     <div class="karta"><table>
@@ -162,9 +169,9 @@ async function faqjaProduktet(el, kerko = "") {
         <td class="num">${p.ka_alarm ? `<span class="etiketa kuq">${p.stoku}</span>` : p.stoku}</td>
         <td class="num">${p.pragu_min}</td>
         <td class="num">
-          <button class="vogel" data-shit="${p.id}">Shit</button>
-          ${eshteMenaxher() ? `<button class="vogel dyte" data-furnizo="${p.id}">Furnizo</button>
-             <button class="vogel dyte" data-ndrysho="${p.id}">Ndrysho</button>
+          ${mundShese() ? `<button class="vogel" data-shit="${p.id}">Shit</button>` : ""}
+          ${mundFurnizoje() ? `<button class="vogel dyte" data-furnizo="${p.id}">Furnizo</button>` : ""}
+          ${mundMenaxhoje() ? `<button class="vogel dyte" data-ndrysho="${p.id}">Ndrysho</button>
              <button class="vogel rrezik" data-fshij="${p.id}">Fshij</button>` : ""}
         </td></tr>`).join("")}
     </table></div>`;
@@ -174,7 +181,7 @@ async function faqjaProduktet(el, kerko = "") {
     try { await fn(); njofto(mesazhi); rifresko(); } catch (err) { njofto(err.message, true); }
   };
   document.getElementById("kerko").onchange = rifresko;
-  if (eshteMenaxher()) document.getElementById("shto").onclick = () => formaProduktit(kategorite, null, rifresko);
+  if (mundMenaxhoje()) document.getElementById("shto").onclick = () => formaProduktit(kategorite, null, rifresko);
 
   el.querySelectorAll("[data-shit]").forEach((b) => (b.onclick = () => {
     const sasia = Number(prompt("Sa copë?", "1"));
@@ -225,7 +232,7 @@ async function faqjaShitjet(el) {
   const shitjet = await api("/shitjet");
   el.innerHTML = `
     <h2>Shitjet e fundit</h2>
-    <p class="zbehur">${eshteMenaxher() ? "Të gjitha shitjet." : "Vetëm shitjet e tua."} Shitje e re: faqja Produktet → Shit.</p>
+    <p class="zbehur">${mundMenaxhoje() ? "Të gjitha shitjet." : "Vetëm shitjet e tua."} Shitje e re: faqja Produktet → Shit.</p>
     <div class="karta"><table>
       <tr><th>Data</th><th>Fatura</th><th>Produkti</th><th class="num">Sasia</th><th class="num">Vlera</th><th>Burimi</th><th>Shitësi</th></tr>
       ${shitjet.map((s) => `<tr><td>${data(s.data)}</td><td>${esc(s.fatura)}</td><td>${esc(s.produkti)}</td>
@@ -295,6 +302,45 @@ async function faqjaImportet(el) {
       <tr><th>Skedari</th><th>Arsyeja</th><th>Rreshti origjinal</th></tr>
       ${r.refuzimet.map((x) => `<tr><td>${esc(x.skedari)}</td><td>${esc(x.arsyeja)}</td><td><code>${esc(x.rreshti)}</code></td></tr>`).join("")}
     </table></div>`;
+}
+
+// ---------- Përdoruesit (vetëm admini) ----------
+
+async function faqjaPerdoruesit(el) {
+  const perdoruesit = await api("/perdoruesit");
+  el.innerHTML = `
+    <h2>Përdoruesit</h2>
+    <form class="karta rresht" id="perdorues-i-ri">
+      <label>Përdoruesi <input name="username" placeholder="p.sh. arta.k" required></label>
+      <label>Fjalëkalimi <input name="password" type="password" minlength="8" placeholder="së paku 8 karaktere" required></label>
+      <label>Roli <select name="roli">
+        <option value="punonjes">punonjes</option><option value="depoist">depoist</option>
+        <option value="menaxher">menaxher</option><option value="admin">admin</option>
+      </select></label>
+      <button>Shto përdorues</button>
+    </form>
+    <div class="karta"><table>
+      <tr><th>Përdoruesi</th><th>Roli</th><th></th></tr>
+      ${perdoruesit.map((u) => `<tr><td>${esc(u.username)}</td><td><span class="etiketa">${esc(u.roli)}</span></td>
+        <td class="num">${u.username === perdoruesi.username ? "<span class='zbehur'>ti</span>"
+          : `<button class="vogel rrezik" data-fshij="${u.id}">Fshij</button>`}</td></tr>`).join("")}
+    </table></div>`;
+  document.getElementById("perdorues-i-ri").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await api("/perdoruesit", {metoda: "POST", trupi: Object.fromEntries(new FormData(e.target))});
+      njofto("Përdoruesi u shtua");
+      faqjaPerdoruesit(el);
+    } catch (err) { njofto(err.message, true); }
+  };
+  el.querySelectorAll("[data-fshij]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Ta fshij përdoruesin?")) return;
+    try {
+      await api(`/perdoruesit/${b.dataset.fshij}`, {metoda: "DELETE"});
+      njofto("Përdoruesi u fshi");
+      faqjaPerdoruesit(el);
+    } catch (err) { njofto(err.message, true); }
+  }));
 }
 
 nis();

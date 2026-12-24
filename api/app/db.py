@@ -7,7 +7,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
-from app.auth import hash_fjalekalimi
+from app.auth import ROLET, hash_fjalekalimi
 
 DOSJA = Path(__file__).parent
 
@@ -40,7 +40,7 @@ def krijo_skemen() -> None:
         conn.execute((DOSJA / "skema.sql").read_text(encoding="utf-8"))
         if conn.execute("SELECT count(*) AS n FROM kategorite").fetchone()["n"] == 0:
             conn.execute((DOSJA / "te_dhenat.sql").read_text(encoding="utf-8"))
-        for roli in ("menaxher", "punonjes"):
+        for roli in ROLET:     # një llogari demo për çdo rol, me fjalëkalimin nga .env
             fjalekalimi = os.environ.get(f"DEMO_PASSWORD_{roli.upper()}")
             if fjalekalimi:
                 conn.execute("""INSERT INTO perdoruesit (username, password_hash, roli) VALUES (%s, %s, %s)

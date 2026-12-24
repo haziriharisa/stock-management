@@ -9,8 +9,10 @@ x-env: &env
   POSTGRES_USER: test
   POSTGRES_PASSWORD: vetem-per-teste
   JWT_SECRET: vetem-per-teste-vetem-per-teste-0000
+  DEMO_PASSWORD_ADMIN: admin-test
   DEMO_PASSWORD_MENAXHER: menaxher-test
   DEMO_PASSWORD_PUNONJES: punonjes-test
+  DEMO_PASSWORD_DEPOIST: depoist-test
 
 services:
   postgres:

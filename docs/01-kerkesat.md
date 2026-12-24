@@ -14,8 +14,10 @@ Një dyqan e mban stokun në tabela të ndara. Nuk e di sasinë e saktë në çd
 
 | Aktori | Nevoja |
 |---|---|
+| Administratori | Krijon dhe fshin llogaritë e përdoruesve; ka të gjitha të drejtat |
 | Menaxheri | Menaxhon produktet, furnizon stokun, analizon panelin dhe parashikimet |
 | Punonjësi | Regjistron shitje shpejt; nuk sheh panelin dhe analizat |
+| Depoisti | Pranon mall në depo (furnizim) dhe ndjek alarmet; nuk shet |
 | Spark (proces automatik) | Pastron CSV-të, gjen produktet që blihen bashkë, trajnon modelin |
 | Konsumatori i Kafka-s (proces automatik) | Hap dhe mbyll alarmet e stokut |
 
@@ -23,7 +25,7 @@ Një dyqan e mban stokun në tabela të ndara. Nuk e di sasinë e saktë në çd
 
 | ID | Kërkesa | Ku është në kod | Testi |
 |---|---|---|---|
-| F1 | Kyçja dhe qasja sipas dy roleve | `api/app/auth.py` | `test_hyrja`, `test_punonjesi_nuk_ka_qasje_te_menaxherit` |
+| F1 | Kyçja dhe qasja sipas katër roleve; admini menaxhon përdoruesit | `api/app/auth.py`, `main.py` | `test_hyrja`, `test_punonjesi_nuk_ka_qasje...`, `test_depoisti_furnizon_por_nuk_shet`, `test_vetem_admini...`, `test_admini_krijon_dhe_fshin_perdorues` |
 | F2 | CRUD për produktet dhe kategoritë | `api/app/main.py` | `test_crud_i_produktit` |
 | F3 | Shitja ul stokun dhe nuk lejon më shumë se gjendja | `main.py::shit` | `test_shitja_ul_stokun...`, `test_shitjet_paralele...` |
 | F4 | Furnizimi rrit stokun | `main.py::furnizim` | `test_alarmi_hapet_dhe_mbyllet` |

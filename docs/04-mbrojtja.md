@@ -5,7 +5,7 @@
 | # | Çfarë tregon | Si |
 |---|---|---|
 | 1 | Sistemi punon | `docker compose ps`: postgres, kafka, api, consumer janë *running*; spark ka përfunduar |
-| 2 | Kyçja dhe rolet | Hyr si `punonjes`: s'ka *Paneli*. Në `/docs` provo `GET /api/paneli` me tokenin e punonjësit → 403 |
+| 2 | Kyçja dhe rolet | Hyr si `admin`: faqja *Përdoruesit*. Hyr si `depoist`: vetëm *Furnizo*, s'ka *Shit*. Hyr si `punonjes`: s'ka *Paneli*. Në `/docs` provo `GET /api/paneli` me tokenin e punonjësit → 403 |
 | 3 | Burimi → rezultati (batch) | Hap `data/shembull_i_vogel.csv`, pastaj `docker compose run --rm spark`. Te *Importet*: 7 lexuar, 2 pranuar, arsyet e refuzimit |
 | 4 | Stream (Kafka) | Si menaxher, te *Produktet* shit nga një produkt derisa stoku të bjerë nën prag. `docker compose logs consumer` tregon ngjarjen; te *Alarmet* shfaqet alarmi. *Furnizo* → alarmi mbyllet |
 | 5 | Baza | `docker compose exec postgres sh -c 'psql -U $POSTGRES_USER -d $POSTGRES_DB'` → `\d produktet` tregon çelësat dhe CHECK-et |

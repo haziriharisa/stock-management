@@ -17,9 +17,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import kafka_ngjarjet
-from app.auth import kontrollo_fjalekalimin, krijo_token, perdoruesi_aktual, sekreti, vetem_menaxheri
+from app.auth import (ADMIN, DEPOIST, MENAXHER, PUNONJES, hash_fjalekalimi, kontrollo_fjalekalimin, krijo_token,
+                      lejo, perdoruesi_aktual, sekreti)
 from app.db import get_db, krijo_skemen, pool
-from app.schemas import Furnizimi, Hyrja, Kategoria, Produkti, Shitja
+from app.schemas import Furnizimi, Hyrja, Kategoria, PerdoruesiRi, Produkti, Shitja
 
 log = logging.getLogger("api")
 
@@ -34,6 +35,12 @@ async def jeta(app: FastAPI):
 
 
 app = FastAPI(title="StockFlow API", lifespan=jeta)
+
+# Kush çfarë mund të bëjë (matrica e privilegjeve)
+MENAXHIMI = lejo(ADMIN, MENAXHER)                   # produktet, paneli, analizat
+FURNIZIMI = lejo(ADMIN, MENAXHER, DEPOIST)          # pranimi i mallit në depo
+SHITJA = lejo(ADMIN, MENAXHER, PUNONJES)            # regjistrimi i shitjeve
+VETEM_ADMINI = lejo(ADMIN)                          # përdoruesit
 
 
 # ---------- Trajtimi i gabimeve: mesazhe të qarta, pa detaje të brendshme ----------
@@ -95,7 +102,7 @@ def kategorite(db=Depends(get_db), _=Depends(perdoruesi_aktual)):
 
 
 @app.post("/api/kategorite", status_code=201)
-def shto_kategori(k: Kategoria, db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def shto_kategori(k: Kategoria, db=Depends(get_db), _=Depends(MENAXHIMI)):
     return db.execute("INSERT INTO kategorite (emri) VALUES (%s) RETURNING *", (k.emri.strip(),)).fetchone()
 
 
@@ -128,7 +135,7 @@ def produkti(produkt_id: int, db=Depends(get_db), _=Depends(perdoruesi_aktual)):
 
 
 @app.post("/api/produktet", status_code=201)
-def shto_produkt(p: Produkti, db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def shto_produkt(p: Produkti, db=Depends(get_db), _=Depends(MENAXHIMI)):
     r = db.execute("""INSERT INTO produktet (sku, emri, kategoria_id, cmimi, pragu_min)
                       VALUES (%(sku)s, %(emri)s, %(kategoria_id)s, %(cmimi)s, %(pragu_min)s) RETURNING id""",
                    p.model_dump()).fetchone()
@@ -138,7 +145,7 @@ def shto_produkt(p: Produkti, db=Depends(get_db), _=Depends(vetem_menaxheri)):
 
 
 @app.put("/api/produktet/{produkt_id}")
-def ndrysho_produkt(produkt_id: int, p: Produkti, db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def ndrysho_produkt(produkt_id: int, p: Produkti, db=Depends(get_db), _=Depends(MENAXHIMI)):
     """Stoku nuk ndryshohet këtu: vetëm me furnizim ose shitje, që çdo ndryshim të ketë arsye."""
     gjej_produktin(db, produkt_id)
     db.execute("""UPDATE produktet SET sku = %(sku)s, emri = %(emri)s, kategoria_id = %(kategoria_id)s,
@@ -150,13 +157,13 @@ def ndrysho_produkt(produkt_id: int, p: Produkti, db=Depends(get_db), _=Depends(
 
 
 @app.delete("/api/produktet/{produkt_id}", status_code=204)
-def fshij_produkt(produkt_id: int, db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def fshij_produkt(produkt_id: int, db=Depends(get_db), _=Depends(MENAXHIMI)):
     gjej_produktin(db, produkt_id)
     db.execute("DELETE FROM produktet WHERE id = %s", (produkt_id,))   # dështon me 409 nëse ka shitje
 
 
 @app.post("/api/produktet/{produkt_id}/furnizim")
-def furnizim(produkt_id: int, f: Furnizimi, db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def furnizim(produkt_id: int, f: Furnizimi, db=Depends(get_db), _=Depends(FURNIZIMI)):
     r = db.execute("UPDATE produktet SET stoku = stoku + %s WHERE id = %s RETURNING stoku",
                    (f.sasia, produkt_id)).fetchone()
     if r is None:
@@ -169,7 +176,7 @@ def furnizim(produkt_id: int, f: Furnizimi, db=Depends(get_db), _=Depends(vetem_
 # ---------- Shitjet ----------
 
 @app.post("/api/shitjet", status_code=201)
-def shit(s: Shitja, db=Depends(get_db), p=Depends(perdoruesi_aktual)):
+def shit(s: Shitja, db=Depends(get_db), p=Depends(SHITJA)):
     # Një UPDATE i vetëm me kusht "stoku >= sasia": edhe me shumë shitje njëkohësisht stoku nuk bëhet negativ.
     r = db.execute("""UPDATE produktet SET stoku = stoku - %(sasia)s
                       WHERE id = %(id)s AND stoku >= %(sasia)s RETURNING stoku, cmimi""",
@@ -187,9 +194,9 @@ def shit(s: Shitja, db=Depends(get_db), p=Depends(perdoruesi_aktual)):
 
 
 @app.get("/api/shitjet")
-def shitjet(db=Depends(get_db), p=Depends(perdoruesi_aktual)):
-    """Punonjësi sheh vetëm shitjet e veta; menaxheri sheh të gjitha."""
-    vetem_te_mijat = p["roli"] != "menaxher"
+def shitjet(db=Depends(get_db), p=Depends(SHITJA)):
+    """Punonjësi sheh vetëm shitjet e veta; admini dhe menaxheri shohin të gjitha."""
+    vetem_te_mijat = p["roli"] == PUNONJES
     return db.execute("""
         SELECT s.id, s.fatura, s.data, s.sasia, s.cmimi, s.sasia * s.cmimi AS vlera, s.burimi,
                pr.sku, pr.emri AS produkti, u.username AS shitesi
@@ -218,7 +225,7 @@ CACHE_SEKONDA = 60
 
 @app.get("/api/paneli")
 def paneli(nga: date | None = None, deri: date | None = None, kategoria_id: int | None = None,
-           db=Depends(get_db), _=Depends(vetem_menaxheri)):
+           db=Depends(get_db), _=Depends(MENAXHIMI)):
     deri = deri or date.today()
     nga = nga or deri - timedelta(days=29)
     if nga > deri:
@@ -252,7 +259,7 @@ def paneli(nga: date | None = None, deri: date | None = None, kategoria_id: int 
 # ---------- Rezultatet e Spark-ut dhe ML-së ----------
 
 @app.get("/api/parashikimet")
-def parashikimet(db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def parashikimet(db=Depends(get_db), _=Depends(MENAXHIMI)):
     return {
         "produktet": db.execute("""
             SELECT p.sku, p.emri, p.stoku, p.pragu_min, f.sasia_28, f.rekomandimi, f.klasa_abc, f.krijuar
@@ -268,11 +275,32 @@ def parashikimet(db=Depends(get_db), _=Depends(vetem_menaxheri)):
 
 
 @app.get("/api/importet")
-def importet(db=Depends(get_db), _=Depends(vetem_menaxheri)):
+def importet(db=Depends(get_db), _=Depends(MENAXHIMI)):
     return {
         "ekzekutimet": db.execute("SELECT * FROM ekzekutimet WHERE lloji = 'etl' ORDER BY id DESC LIMIT 10").fetchall(),
         "refuzimet": db.execute("SELECT * FROM refuzimet ORDER BY id DESC LIMIT 30").fetchall(),
     }
+
+
+# ---------- Përdoruesit (vetëm admini) ----------
+
+@app.get("/api/perdoruesit")
+def perdoruesit(db=Depends(get_db), _=Depends(VETEM_ADMINI)):
+    return db.execute("SELECT id, username, roli FROM perdoruesit ORDER BY id").fetchall()   # pa password_hash
+
+
+@app.post("/api/perdoruesit", status_code=201)
+def shto_perdorues(u: PerdoruesiRi, db=Depends(get_db), _=Depends(VETEM_ADMINI)):
+    return db.execute("""INSERT INTO perdoruesit (username, password_hash, roli) VALUES (%s, %s, %s)
+                         RETURNING id, username, roli""", (u.username, hash_fjalekalimi(u.password), u.roli)).fetchone()
+
+
+@app.delete("/api/perdoruesit/{perdorues_id}", status_code=204)
+def fshij_perdorues(perdorues_id: int, db=Depends(get_db), admini=Depends(VETEM_ADMINI)):
+    if perdorues_id == admini["id"]:
+        raise HTTPException(400, "Nuk mund ta fshini llogarinë tuaj")
+    if db.execute("DELETE FROM perdoruesit WHERE id = %s", (perdorues_id,)).rowcount == 0:
+        raise HTTPException(404, "Përdoruesi nuk u gjet")      # me shitje → 409 (çelësi i huaj)
 
 
 # Ndërfaqja (HTML/JS) shërbehet nga e njëjta API. Duhet të jetë e fundit, pas rrugëve /api.

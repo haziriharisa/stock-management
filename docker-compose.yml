@@ -41,8 +41,10 @@ services:
     environment:
       <<: *db
       JWT_SECRET: ${JWT_SECRET:?}
+      DEMO_PASSWORD_ADMIN: ${DEMO_PASSWORD_ADMIN:?}
       DEMO_PASSWORD_MENAXHER: ${DEMO_PASSWORD_MENAXHER:?}
       DEMO_PASSWORD_PUNONJES: ${DEMO_PASSWORD_PUNONJES:?}
+      DEMO_PASSWORD_DEPOIST: ${DEMO_PASSWORD_DEPOIST:?}
       KAFKA_BOOTSTRAP: kafka:9092
     ports: ["127.0.0.1:${WEB_PORT:-8080}:8000"]
     depends_on: {postgres: {condition: service_healthy}, kafka: {condition: service_started}}

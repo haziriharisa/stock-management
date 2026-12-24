@@ -9,6 +9,10 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+# Rolet, nga më i fuqishmi te më i kufizuari
+ADMIN, MENAXHER, PUNONJES, DEPOIST = "admin", "menaxher", "punonjes", "depoist"
+ROLET = (ADMIN, MENAXHER, PUNONJES, DEPOIST)
+
 ITERACIONE = 200_000      # PBKDF2: sa më shumë përsëritje, aq më i ngadaltë sulmi me provë
 ORET_E_TOKENIT = 8
 
@@ -53,8 +57,11 @@ def perdoruesi_aktual(kredencialet: HTTPAuthorizationCredentials | None = Depend
     return {"id": int(t["sub"]), "username": t["username"], "roli": t["roli"]}
 
 
-def vetem_menaxheri(perdoruesi: dict = Depends(perdoruesi_aktual)) -> dict:
-    """Roli kontrollohet në server; fshehja e butonave në ndërfaqe nuk mjafton."""
-    if perdoruesi["roli"] != "menaxher":
-        raise HTTPException(403, "Ky veprim lejohet vetëm për menaxherin")
-    return perdoruesi
+def lejo(*rolet: str):
+    """Krijon një varësi që lejon vetëm rolet e dhëna. P.sh. Depends(lejo(ADMIN, MENAXHER)).
+    Roli kontrollohet në server; fshehja e butonave në ndërfaqe nuk mjafton."""
+    def kontrollo(perdoruesi: dict = Depends(perdoruesi_aktual)) -> dict:
+        if perdoruesi["roli"] not in rolet:
+            raise HTTPException(403, "Roli juaj nuk e lejon këtë veprim")
+        return perdoruesi
+    return kontrollo

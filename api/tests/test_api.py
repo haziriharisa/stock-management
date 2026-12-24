@@ -38,6 +38,16 @@ def punonjes(client):
     return koka(client, "punonjes")
 
 
+@pytest.fixture(scope="session")
+def admin(client):
+    return koka(client, "admin")
+
+
+@pytest.fixture(scope="session")
+def depoist(client):
+    return koka(client, "depoist")
+
+
 _numri = iter(range(100, 1000))
 
 
@@ -74,6 +84,44 @@ def test_punonjesi_nuk_ka_qasje_te_menaxherit(client, punonjes):
     assert client.post("/api/produktet", json={}, headers=punonjes).status_code == 403
     assert client.get("/api/paneli", headers=punonjes).status_code == 403
     assert client.post("/api/produktet/1/furnizim", json={"sasia": 5}, headers=punonjes).status_code == 403
+
+
+def test_depoisti_furnizon_por_nuk_shet(client, menaxher, depoist):
+    # depoisti: furnizim → 200; shitje, produkt i ri, lista e shitjeve, paneli → 403
+    p = produkt_i_ri(client, menaxher)
+    r = client.post(f"/api/produktet/{p['id']}/furnizim", json={"sasia": 5}, headers=depoist)
+    assert r.status_code == 200 and r.json()["stoku"] == 5
+    assert client.post("/api/shitjet", json={"produkt_id": p["id"], "sasia": 1}, headers=depoist).status_code == 403
+    assert client.post("/api/produktet", json={}, headers=depoist).status_code == 403
+    assert client.get("/api/shitjet", headers=depoist).status_code == 403
+    assert client.get("/api/paneli", headers=depoist).status_code == 403
+    assert client.get("/api/alarmet", headers=depoist).status_code == 200
+
+
+def test_vetem_admini_menaxhon_perdoruesit(client, admin, menaxher, punonjes):
+    # admini → 200 me 4 përdoruesit demo, pa hash-in e fjalëkalimit; menaxheri dhe punonjësi → 403
+    r = client.get("/api/perdoruesit", headers=admin)
+    assert r.status_code == 200
+    assert {u["roli"] for u in r.json()} >= {"admin", "menaxher", "punonjes", "depoist"}
+    assert all("password_hash" not in u for u in r.json())
+    assert client.get("/api/perdoruesit", headers=menaxher).status_code == 403
+    assert client.get("/api/perdoruesit", headers=punonjes).status_code == 403
+    assert client.get("/api/paneli", headers=admin).status_code == 200      # admini sheh edhe panelin
+
+
+def test_admini_krijon_dhe_fshin_perdorues(client, admin):
+    # krijo → hyr me të → fshij → hyrja dështon; fjalëkalim i shkurtër / rol i panjohur → 422; vetja → 400
+    i_ri = {"username": "arta.k", "password": "fjalekalim-i-gjate", "roli": "depoist"}
+    r = client.post("/api/perdoruesit", json=i_ri, headers=admin)
+    assert r.status_code == 201 and r.json()["roli"] == "depoist"
+    assert client.post("/api/perdoruesit", json=i_ri, headers=admin).status_code == 409     # ekziston
+    assert client.post("/api/hyrje", json=i_ri).status_code == 200
+    assert client.delete(f"/api/perdoruesit/{r.json()['id']}", headers=admin).status_code == 204
+    assert client.post("/api/hyrje", json=i_ri).status_code == 401
+    assert client.post("/api/perdoruesit", json={**i_ri, "password": "shkurt"}, headers=admin).status_code == 422
+    assert client.post("/api/perdoruesit", json={**i_ri, "roli": "shef"}, headers=admin).status_code == 422
+    une = client.get("/api/une", headers=admin).json()
+    assert client.delete(f"/api/perdoruesit/{une['id']}", headers=admin).status_code == 400
 
 
 def test_sql_injection_nuk_funksionon(client, menaxher):

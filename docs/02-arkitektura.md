@@ -55,7 +55,7 @@ shitjet                  alarmet           parashikimet     bashke_blihen
  burimi, perdoruesi_id FK)
      │ N
      │ 1
-perdoruesit (id PK, username UNIQUE, password_hash, roli IN ('menaxher','punonjes'))
+perdoruesit (id PK, username UNIQUE, password_hash, roli IN ('admin','menaxher','punonjes','depoist'))
 
 refuzimet (rreshtat e refuzuar nga ETL)   ekzekutimet (rezultatet e çdo ekzekutimi të Spark-ut, JSONB)
 ```
