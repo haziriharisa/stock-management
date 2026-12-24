@@ -20,7 +20,7 @@ async function api(rruga, {metoda = "GET", trupi} = {}) {
   });
   if (r.status === 401 && perdoruesi) { dil(); throw new Error("Sesioni skadoi"); }
   if (r.status === 204) return null;
-  const json = await r.json();
+  const json = await r.json().catch(() => ({gabim: `Serveri ktheu një përgjigje të papritur (${r.status})`}));
   if (!r.ok) {
     const fushat = json.fushat ? ": " + Object.entries(json.fushat).map(([k, v]) => `${k} – ${v}`).join("; ") : "";
     throw new Error(json.gabim + fushat);
@@ -41,6 +41,7 @@ function njofto(teksti, gabim = false) {
 
 document.getElementById("forma-hyrjes").onsubmit = async (e) => {
   e.preventDefault();
+  document.getElementById("gabimi-hyrjes").textContent = "";
   try {
     perdoruesi = await api("/hyrje", {metoda: "POST", trupi: Object.fromEntries(new FormData(e.target))});
     sessionStorage.setItem("perdoruesi", JSON.stringify(perdoruesi));
