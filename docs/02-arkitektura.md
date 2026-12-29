@@ -5,7 +5,7 @@
 | Shtresa | Komponenti | Përgjegjësia |
 |---|---|---|
 | Ndërfaqja | `api/app/static/` (HTML + JS + Chart.js) | Shfaq të dhënat, dërgon kërkesa te API-ja |
-| API / logjika | `api/app/main.py`, `auth.py`, `schemas.py` | Validim, autorizim, rregullat e biznesit (stoku s'bëhet negativ) |
+| API / logjika | `api/app/main.py`, `api/app/routes/`, `auth.py`, `schemas.py` | Validim, autorizim, rregullat e biznesit (stoku s'bëhet negativ) |
 | Përpunimi batch | `spark/` (Spark + scikit-learn) | ETL e CSV-ve, FP-Growth, parashikimi |
 | Përpunimi stream | Kafka + `api/app/consumer.py` | Alarmet në kohë reale |
 | Të dhënat | PostgreSQL 16 | Ruajtja, integriteti (çelësa, CHECK), indekset |
@@ -24,12 +24,26 @@ Arkitektura është **monolit i modularizuar plus dy procese përpunimi**. Nuk p
 
 ### Rrjedha e një shitjeje
 
-1. Shfletuesi dërgon `POST /api/shitjet {produkt_id, sasia}` me token JWT.
-2. API kontrollon tokenin dhe validon trupin (Pydantic).
-3. Një `UPDATE produktet SET stoku = stoku - x WHERE id = ? AND stoku >= x`. Nëse s'ka stok, kthen 409.
-4. Shitja ruhet në `shitjet`, transaksioni bën `COMMIT`.
-5. API dërgon ngjarjen `{"lloji": "shitje", "produkt_id": …, "stoku": …}` në temën Kafka `levizjet-e-stokut`.
-6. Konsumatori e lexon; nëse `stoku <= pragu_min`, shton një rresht në `alarmet`.
+1. Shfletuesi dërgon `POST /api/shitjet` me token JWT dhe listën e artikujve, p.sh. `{"artikujt":[{"produkt_id":1,"sasia":2},{"produkt_id":2,"sasia":3}]}`. API-ja pranon edhe formatin e mëparshëm për shitjen e një produkti.
+2. API-ja kontrollon rolin, kërkon të paktën një artikull dhe refuzon përsëritjen e produktit ose sasinë jashtë kufijve 1–1000.
+3. Artikujt përpunohen sipas ID-së që transaksionet paralele t’i përditësojnë produktet në të njëjtin rend. Secili `UPDATE` kërkon stok të mjaftueshëm. Nëse kjo dështon, API-ja kthen 409 dhe anulon çdo ndryshim të kësaj fature.
+4. Për çdo artikull ruhet një rresht me çmimin në momentin e shitjes dhe të njëjtin numër fature. Të gjithë rreshtat konfirmohen me një `COMMIT`. Paneli numëron faturat me `COUNT(DISTINCT fatura)`. FP-Growth grupon produktet sipas fushës `fatura` gjatë ekzekutimit të radhës.
+5. Për çdo produkt API-ja dërgon ngjarjen `{"lloji": "shitje", "produkt_id": …, "stoku": …}` në temën Kafka `levizjet-e-stokut`.
+6. Konsumatori lexon stokun aktual në bazë. Kur `stoku <= pragu_min`, hap një alarm nëse mungon. Përndryshe e mbyll alarmin e hapur.
+
+### Furnizimet dhe rekomandimet për porosi
+
+`POST /api/produktet/{produkt_id}/furnizim` rrit stokun dhe shton një rresht në `furnizimet` brenda të njëjtit transaksion. Nëse njëri hap dështon, anulohen të dy. Pas konfirmimit dërgohet ngjarja në Kafka.
+
+`GET /api/furnizimet` pranon filtrat `produkt_id`, `furnitor_id`, `nga`, `deri` dhe `faqja`. Datat kufitare përfshihen. Totali llogaritet për të gjitha rezultatet e filtruara, me 50 hyrje për faqe. Depoisti ka qasje vetëm në regjistrimet e veta. Administratori dhe menaxheri shohin gjithë historikun.
+
+Spark ruan parashikimin për 28 ditë dhe klasën ABC. Kur hapet faqja *Parashikimi*, API-ja llogarit `max(0, ceil(sasia_28 + pragu_min − stoku))` nga vlerat aktuale. P.sh. me kërkesë 30, prag 5 dhe stok 0 duhen porositur 35 njësi. Pas një furnizimi me 20 njësi, porosia bie në 15 pa ritrajnuar modelin.
+
+### Stoku aktual dhe eksporti
+
+Paneli llogarit vlerën si `SUM(stoku * cmimi)` me çmimet aktuale. Numri i produkteve pa stok del nga kushti `stoku = 0`. Grafiku përfshin edhe kategoritë pa produkte me vlerë zero. Këto të dhëna lexohen nga baza sa herë hapet paneli.
+
+Me `?eksporto=true`, rrugët `GET /api/produktet`, `GET /api/furnizimet` dhe `GET /api/shitjet` kthejnë CSV në UTF-8. Zbatohen të njëjtët filtra dhe të drejta si në ndërfaqe. Për çdo faturë në eksport ka një rresht për secilin artikull.
 
 ### Rrjedha e ETL-së (`spark/etl.py`)
 
@@ -50,12 +64,17 @@ produktet (id PK, sku UNIQUE, emri, kategoria_id FK, cmimi>0, stoku>=0, pragu_mi
 shitjet                  alarmet           parashikimet     bashke_blihen
 (id PK, transaksioni     (id PK,           (produkt_id      (produkti_a FK,
  UNIQUE, fatura,          produkt_id FK,    PK FK, sasia_28,  produkti_b FK,
- produkt_id FK,           stoku, hapur,     rekomandimi,      besueshmeria, lift)
- sasia>0, cmimi>0, data,  mbyllur)          klasa_abc)
+ produkt_id FK,           stoku, hapur,     klasa_abc,        besueshmeria, lift)
+ sasia>0, cmimi>0, data,  mbyllur)          krijuar)
  burimi, perdoruesi_id FK)
      │ N
      │ 1
 perdoruesit (id PK, username UNIQUE, password_hash, roli IN ('admin','menaxher','punonjes','depoist'))
+
+produktet (1) ─── (N) furnizimet (N) ─── (1) perdoruesit
+                      (id PK, produkt_id FK, sasia>0, data, perdoruesi_id FK, furnitor_id FK opsional)
+furnitoret (0..1) ─── (N) furnizimet
+(id PK, emri, email UNIQUE, telefoni, adresa)
 
 refuzimet (rreshtat e refuzuar nga ETL)   ekzekutimet (rezultatet e çdo ekzekutimi të Spark-ut, JSONB)
 ```
@@ -80,8 +99,8 @@ refuzimet (rreshtat e refuzuar nga ETL)   ekzekutimet (rezultatet e çdo ekzekut
 ## Kufizimet dhe shkallëzimi
 
 - **API** nuk mban gjendje (stateless; tokeni JWT mban përdoruesin), prandaj shkallëzohet horizontalisht: Kubernetes ka 2–5 replika me `HorizontalPodAutoscaler`.
-- **Cache** e panelit është në memorien e secilës replikë (60 sekonda). Me shumë replika secila ka cache-in e vet; zgjidhja do të ishte Redis.
+- **Cache** ruan statistikat e shitjeve për 60 sekonda në secilën replikë. Një shitje ose ndryshim produkti e pastron cache-in e asaj replike. Replikat e tjera mund të tregojnë vlerat e mëparshme deri në skadim. Numri i alarmeve lexohet drejtpërdrejt nga baza dhe paneli i hapur e rifreskon çdo 5 sekonda përmes `GET /api/alarmet/numri`.
 - **PostgreSQL** është një nyje: pengesa kryesore. Hapi tjetër: replika vetëm për lexim për panelin.
 - **Kafka** ka një nyje dhe një particion; për më shumë ngarkesë shtohen particione dhe konsumatorë në të njëjtin grup.
 - **Spark** punon në modalitet `local[*]` (një makinë); i njëjti kod mund të dërgohet në një cluster Spark.
-- Ngjarjet e Kafka-s mund të humbin nëse Kafka bie pikërisht gjatë shitjes; konsumatori e kompenson duke kontrolluar gjithë stokun sa herë niset.
+- Kafka mund të humbë një ngjarje. Konsumatori kontrollon stokun në nisje dhe çdo 30 sekonda. Ky kontroll korrigjon gjendjen aktuale të alarmeve. Një ulje dhe rikthim i stokut mes dy kontrolleve mund të kalojë pa alarm nëse humbin të dyja ngjarjet.

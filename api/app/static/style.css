@@ -8,12 +8,13 @@ h3 { font-size: 15px; }
 .gabim { color: #b42318; min-height: 1em; }
 
 header { display: flex; align-items: center; gap: 24px; padding: 10px 24px; background: #1d2330; color: #fff; }
-header nav { display: flex; gap: 4px; flex: 1; }
-header nav a { color: #cbd2e0; text-decoration: none; padding: 6px 12px; border-radius: 6px; }
+header nav { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+header .zbehur { color: #cbd2e0; }
+header nav a { font-size: 14px; color: #cbd2e0; text-decoration: none; padding: 7px 10px; border-radius: 6px; }
 header nav a.aktiv, header nav a:hover { background: #343c4f; color: #fff; }
 main { padding: 24px; max-width: 1200px; margin: 0 auto; }
 
-.karta { background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; padding: 18px; margin-bottom: 18px; }
+.karta { background: #fff; border: 1px solid #e3e6eb; border-radius: 10px; padding: 18px; margin-bottom: 18px; min-width: 0; overflow-x: auto; }
 .hyrja { display: grid; place-items: center; min-height: 100vh; }
 .hyrja form { width: 320px; display: grid; gap: 12px; }
 label { display: grid; gap: 4px; font-size: 13px; color: #4b5563; }
@@ -29,6 +30,17 @@ button.vogel { padding: 4px 9px; font-size: 13px; }
 .tregues .karta { margin: 0; }
 .tregues b { display: block; font-size: 24px; margin-top: 4px; }
 .dy { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
+.faqet { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+button:disabled { cursor: default; opacity: 0.55; }
+.rresht label, .rresht select { min-width: 0; max-width: 100%; }
+@media (max-width: 900px) {
+  header { flex-wrap: wrap; gap: 10px; padding: 10px 14px; }
+  header nav { order: 1; flex-basis: 100%; }
+  header #dil { margin-left: auto; }
+  main { padding: 14px; }
+  .tregues { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .dy { grid-template-columns: 1fr; }
+}
 
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #eef0f3; }
@@ -40,3 +52,58 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .njoftim { position: fixed; bottom: 20px; right: 20px; background: #1d2330; color: #fff; padding: 12px 18px; border-radius: 8px; }
 .njoftim.gabim { background: #b42318; color: #fff; }
 pre { background: #f4f5f7; padding: 10px; border-radius: 6px; white-space: pre-wrap; margin: 0; }
+
+@media (max-width: 640px) {
+  .historiku thead { display: none; }
+  .historiku tbody, .historiku tr { display: block; }
+  .historiku tr + tr { border-top: 1px solid #e3e6eb; margin-top: 10px; padding-top: 10px; }
+  .historiku td { display: flex; justify-content: space-between; gap: 12px; text-align: right; border: 0; padding: 5px 0; overflow-wrap: anywhere; }
+  .historiku td::before { content: attr(data-etiketa); color: #6b7280; flex-shrink: 0; }
+  #filtrat-furnizime label:first-child { flex-basis: 100%; }
+}
+
+.kreu, .butonat, .veprimet, .totali { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kreu, .totali { justify-content: space-between; }
+.kreu { margin-bottom: 18px; }
+.kreu h2 { margin: 0; }
+.butonat, .veprimet { justify-content: end; }
+.grafiku-stokut { height: 205px; }
+#gjendja-stokut b { color: #1848bc; }
+#gjendja-stokut b.mungese { color: #b42318; }
+#kerkimi { width: min(310px, 75vw); }
+.historiku td { line-height: 1.55; }
+dialog { border: 1px solid #d6dde9; border-radius: 12px; padding: 24px; color: inherit;
+  width: min(520px, 94vw); max-height: 92dvh; }
+dialog::backdrop { background: rgba(18, 26, 44, .45); }
+dialog form { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+dialog input, dialog label, dialog select { min-width: 0; width: 100%; }
+dialog input, dialog select { padding: 10px; font-size: 15px; }
+dialog h2 { margin: 0; }
+dialog .gabim { font-size: 14px; }
+.artikull { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto; gap: 8px; align-items: end; }
+.artikull + .artikull { border-top: 1px solid #edf0f3; padding-top: 15px; margin-top: 15px; }
+.artikull button { min-height: 40px; }
+.artikull small { grid-column: 1; }
+.artikull strong { grid-column: 2 / -1; text-align: right; }
+#shto-artikull { justify-self: start; }
+.totali { background: #f1f5ff; color: #183e9d; border-radius: 8px; padding: 12px; }
+.totali strong { font-size: 20px; }
+.veprimet { padding-top: 14px; border-top: 1px solid #e3e6eb; }
+.veprimet button { min-width: 90px; padding: 10px 16px; }
+@media (max-width: 640px) {
+  .tregues { gap: 8px; }
+  .tregues .karta { padding: 12px; font-size: 13px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tregues b { font-size: 19px; overflow-wrap: anywhere; }
+  .grafiku-stokut { height: 235px; }
+  .historiku table { display: block; }
+  .historiku td:has(.butonat) { flex-wrap: wrap; }
+  .historiku .butonat { gap: 5px; }
+  dialog { padding: 18px; }
+  .artikull { grid-template-columns: minmax(0, 1fr) auto; }
+  .artikull label:first-child { grid-column: 1 / -1; }
+  .artikull small { align-self: center; }
+  .artikull strong { align-self: center; }
+  #filtrat-furnizime label { flex: 1 1 135px; }
+  #filtrat-furnizime label:nth-child(2) { flex-basis: 100%; }
+  #filtrat-furnizime input { min-width: 0; width: 100%; }
+}

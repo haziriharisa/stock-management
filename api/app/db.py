@@ -37,7 +37,10 @@ def lidhu() -> psycopg.Connection:
 def krijo_skemen() -> None:
     with pool.connection() as conn:
         conn.execute("SELECT pg_advisory_xact_lock(42)")    # dy replika të API-së nuk e krijojnë njëkohësisht
+        krijohen_furnitoret = conn.execute("SELECT to_regclass('furnitoret') IS NULL AS e_re").fetchone()["e_re"]
         conn.execute((DOSJA / "skema.sql").read_text(encoding="utf-8"))
+        if krijohen_furnitoret:
+            conn.execute((DOSJA / "furnitoret_demo.sql").read_text(encoding="utf-8"))
         if conn.execute("SELECT count(*) AS n FROM kategorite").fetchone()["n"] == 0:
             conn.execute((DOSJA / "te_dhenat.sql").read_text(encoding="utf-8"))
         for roli in ROLET:     # një llogari demo për çdo rol, me fjalëkalimin nga .env

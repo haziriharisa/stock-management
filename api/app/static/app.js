@@ -10,7 +10,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<
 const euro = (v) => Number(v).toLocaleString("sq-AL", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " €";
 const numer = (v) => Number(v).toLocaleString("sq-AL");
 const data = (v) => v ? new Date(v).toLocaleString("sq-AL", {dateStyle: "short", timeStyle: "short"}) : "";
-// Të drejtat sipas rolit (të njëjtat si në server, main.py). Këtu vetëm fshehin butonat; kontrolli i vërtetë bëhet në server.
+// Të drejtat sipas rolit (auth.py). Këtu vetëm fshehin butonat. Kontrolli bëhet në server.
 const ka = (...rolet) => rolet.includes(perdoruesi?.roli);
 const mundMenaxhoje = () => ka("admin", "menaxher");
 const mundFurnizoje = () => ka("admin", "menaxher", "depoist");
@@ -24,12 +24,29 @@ async function api(rruga, {metoda = "GET", trupi} = {}) {
   });
   if (r.status === 401 && perdoruesi) { dil(); throw new Error("Sesioni skadoi"); }
   if (r.status === 204) return null;
+  if (r.ok && r.headers.get("Content-Type")?.startsWith("text/csv")) return r.blob();
   const json = await r.json().catch(() => ({gabim: `Serveri ktheu një përgjigje të papritur (${r.status})`}));
   if (!r.ok) {
     const fushat = json.fushat ? ": " + Object.entries(json.fushat).map(([k, v]) => `${k} – ${v}`).join("; ") : "";
     throw new Error(json.gabim + fushat);
   }
   return json;
+}
+
+async function shkarkoCsv(butoni, emri, filtrat = {}) {
+  butoni.disabled = true;
+  try {
+    const skedari = await api("/" + emri + "?" + new URLSearchParams({...filtrat, eksporto: true}));
+    const lidhja = document.createElement("a");
+    lidhja.href = URL.createObjectURL(skedari);
+    lidhja.download = emri + ".csv";
+    lidhja.click();
+    setTimeout(() => URL.revokeObjectURL(lidhja.href), 1000);
+  } catch (err) {
+    njofto(err.message, true);
+  } finally {
+    butoni.disabled = false;
+  }
 }
 
 function njofto(teksti, gabim = false) {
@@ -56,6 +73,7 @@ document.getElementById("forma-hyrjes").onsubmit = async (e) => {
 };
 
 function dil() {
+  document.getElementById("dritarja").close();
   perdoruesi = null;
   sessionStorage.removeItem("perdoruesi");
   location.hash = "";
@@ -69,6 +87,8 @@ document.getElementById("dil").onclick = dil;
 const FAQET = {
   paneli:      {titulli: "Paneli",      rolet: ["admin", "menaxher"], shfaq: faqjaPaneli},
   produktet:   {titulli: "Produktet",   rolet: ["admin", "menaxher", "punonjes", "depoist"], shfaq: faqjaProduktet},
+  furnizimet:  {titulli: "Furnizimet",  rolet: ["admin", "menaxher", "depoist"], shfaq: faqjaFurnizimet},
+  furnitoret:  {titulli: "Furnitorët",  rolet: ["admin", "menaxher"], shfaq: faqjaFurnitoret},
   shitjet:     {titulli: "Shitjet",     rolet: ["admin", "menaxher", "punonjes"], shfaq: faqjaShitjet},
   alarmet:     {titulli: "Alarmet",     rolet: ["admin", "menaxher", "punonjes", "depoist"], shfaq: faqjaAlarmet},
   parashikimi: {titulli: "Parashikimi", rolet: ["admin", "menaxher"], shfaq: faqjaParashikimi},
@@ -89,12 +109,16 @@ function nis() {
 }
 
 async function shfaqFaqen() {
+  if (!perdoruesi) return;
+  document.getElementById("dritarja").close();
   let id = location.hash.slice(1);
   if (!lejohet(id)) id = mundMenaxhoje() ? "paneli" : "produktet";
   document.querySelectorAll("#menyja a").forEach((a) => a.classList.toggle("aktiv", a.dataset.id === id));
   grafiket.forEach((g) => g.destroy());
   grafiket = [];
-  const faqja = document.getElementById("faqja");
+  // Çdo faqe merr hapësirën e vet, edhe kur një kërkesë e mëparshme ende po ngarkohet.
+  const faqja = document.createElement("div");
+  document.getElementById("faqja").replaceChildren(faqja);
   faqja.innerHTML = "<p class='zbehur'>Duke u ngarkuar…</p>";
   try {
     await FAQET[id].shfaq(faqja);
@@ -106,11 +130,37 @@ window.onhashchange = shfaqFaqen;
 
 // ---------- Paneli ----------
 
+// Një alarm mund të ndryshojë pak pasi është hapur paneli.
+setInterval(async () => {
+  const treguesi = document.getElementById("nr-alarme");
+  if (!treguesi || !mundMenaxhoje() || document.hidden) return;
+  try {
+    const r = await api("/alarmet/numri");
+    treguesi.textContent = r.numri;
+  } catch {
+    treguesi.textContent = "–";
+  }
+}, 5000);
+
 async function faqjaPaneli(el, filtrat = {}) {
   const kategorite = await api("/kategorite");
   const p = await api("/paneli?" + new URLSearchParams(Object.entries(filtrat).filter(([, v]) => v)));
+  if (!el.isConnected) return;
+  grafiket.forEach((g) => g.destroy());
+  grafiket = [];
   el.innerHTML = `
-    <h2>Paneli</h2>
+    <h2>Gjendja e stokut</h2>
+    <div class="tregues" id="gjendja-stokut">
+      <div class="karta">Numri i produkteve<b>${numer(p.stoku.produkte)}</b></div>
+      <div class="karta">Sasia totale në stok<b>${numer(p.stoku.njesite)}</b></div>
+      <div class="karta">Vlera totale e stokut<b>${euro(p.stoku.vlera)}</b></div>
+      <div class="karta">Produktet jashtë stokut<b class="${p.stoku.jashte ? "mungese" : ""}">${numer(p.stoku.jashte)}</b></div>
+    </div>
+    <div class="karta">
+      <h3>Stoku sipas kategorive</h3>
+      <div class="grafiku-stokut"><canvas id="g-stoku" role="img" aria-label="${esc(p.stoku.kategorite.map((k) => k.emri + ' ' + k.njesite).join(', '))}"></canvas></div>
+    </div>
+    <h2>Shitjet</h2>
     <form class="rresht" id="filtrat">
       <label>Nga <input type="date" name="nga" value="${esc(filtrat.nga)}"></label>
       <label>Deri <input type="date" name="deri" value="${esc(filtrat.deri)}"></label>
@@ -118,13 +168,13 @@ async function faqjaPaneli(el, filtrat = {}) {
         ${kategorite.map((k) => `<option value="${k.id}" ${k.id == filtrat.kategoria_id ? "selected" : ""}>${esc(k.emri)}</option>`).join("")}
       </select></label>
       <button>Filtro</button>
-      <span class="zbehur">Pyetja: ${p.nga_cache ? "nga cache" : p.ms + " ms"} · pa filtër: 30 ditët e fundit</span>
+      <span class="zbehur">Periudha fillestare është 30 ditë · ${p.ms} ms${p.nga_cache ? " · nga cache" : ""}</span>
     </form>
     <div class="tregues">
       <div class="karta">Të ardhurat<b>${euro(p.totali.te_ardhurat)}</b></div>
       <div class="karta">Njësi të shitura<b>${numer(p.totali.njesite)}</b></div>
       <div class="karta">Fatura<b>${numer(p.totali.faturat)}</b></div>
-      <div class="karta">Alarme të hapura<b>${p.alarme_te_hapura}</b></div>
+      <div class="karta">Alarme të hapura<b id="nr-alarme" aria-live="polite">${p.alarme_te_hapura}</b></div>
     </div>
     <div class="dy">
       <div class="karta"><h3>Të ardhurat ditore</h3><canvas id="g-ditet" height="120"></canvas></div>
@@ -138,6 +188,15 @@ async function faqjaPaneli(el, filtrat = {}) {
     e.preventDefault();
     faqjaPaneli(el, Object.fromEntries(new FormData(e.target))).catch((err) => njofto(err.message, true));
   };
+  grafiket.push(new Chart(el.querySelector("#g-stoku"), {
+    type: "bar",
+    data: {labels: p.stoku.kategorite.map((k) => k.emri), datasets: [{
+      label: "Njësi në stok", data: p.stoku.kategorite.map((k) => k.njesite),
+      backgroundColor: "#3265cb", borderRadius: 4, maxBarThickness: 68,
+    }]},
+    options: {maintainAspectRatio: false, plugins: {legend: {display: false}},
+      scales: {y: {beginAtZero: true, ticks: {precision: 0}}, x: {grid: {display: false}}}},
+  }));
   grafiket.push(new Chart(document.getElementById("g-ditet"), {
     type: "line",
     data: {labels: p.ditet.map((d) => d.dita), datasets: [{data: p.ditet.map((d) => d.te_ardhurat), borderColor: "#2457d6", pointRadius: 0}]},
@@ -153,44 +212,47 @@ async function faqjaPaneli(el, filtrat = {}) {
 // ---------- Produktet ----------
 
 async function faqjaProduktet(el, kerko = "") {
-  const [produktet, kategorite] = await Promise.all([api("/produktet?kerko=" + encodeURIComponent(kerko)), api("/kategorite")]);
+  const [produktet, kategorite] = await Promise.all([api("/produktet"), api("/kategorite")]);
+  if (!el.isConnected) return;
   el.innerHTML = `
     <h2>Produktet</h2>
     <div class="rresht">
       <label>Kërko <input id="kerko" value="${esc(kerko)}" placeholder="emri ose SKU"></label>
       ${mundMenaxhoje() ? `<button id="shto">+ Produkt i ri</button>` : ""}
+      <button class="dyte" id="csv">Eksporto CSV</button>
     </div>
     <div id="forma"></div>
-    <div class="karta"><table>
-      <tr><th>SKU</th><th>Emri</th><th>Kategoria</th><th class="num">Çmimi</th><th class="num">Stoku</th><th class="num">Pragu</th><th></th></tr>
-      ${produktet.map((p) => `<tr>
-        <td>${esc(p.sku)}</td><td>${esc(p.emri)}</td><td>${esc(p.kategoria)}</td>
-        <td class="num">${euro(p.cmimi)}</td>
-        <td class="num">${p.ka_alarm ? `<span class="etiketa kuq">${p.stoku}</span>` : p.stoku}</td>
-        <td class="num">${p.pragu_min}</td>
-        <td class="num">
-          ${mundShese() ? `<button class="vogel" data-shit="${p.id}">Shit</button>` : ""}
+    <div class="karta historiku" id="lista-produkteve"><table>
+      <thead><tr><th>SKU</th><th>Emri</th><th>Kategoria</th><th class="num">Çmimi</th><th class="num">Stoku</th><th class="num">Pragu</th><th class="num">Veprimet</th></tr></thead>
+      <tbody>${produktet.map((p) => `<tr>
+        <td data-etiketa="SKU">${esc(p.sku)}</td><td data-etiketa="Emri">${esc(p.emri)}</td><td data-etiketa="Kategoria">${esc(p.kategoria)}</td>
+        <td data-etiketa="Çmimi" class="num">${euro(p.cmimi)}</td>
+        <td data-etiketa="Stoku" class="num">${p.stoku <= p.pragu_min ? `<span class="etiketa kuq">${p.stoku}</span>` : p.stoku}</td>
+        <td data-etiketa="Pragu" class="num">${p.pragu_min}</td>
+        <td class="num"><div class="butonat">
+          ${mundShese() ? `<button class="vogel" data-shit="${p.id}" ${!p.stoku ? "disabled" : ""}>Shit</button>` : ""}
           ${mundFurnizoje() ? `<button class="vogel dyte" data-furnizo="${p.id}">Furnizo</button>` : ""}
           ${mundMenaxhoje() ? `<button class="vogel dyte" data-ndrysho="${p.id}">Ndrysho</button>
              <button class="vogel rrezik" data-fshij="${p.id}">Fshij</button>` : ""}
-        </td></tr>`).join("")}
+        </div></td></tr>`).join("")}</tbody>
     </table></div>`;
 
-  const rifresko = () => faqjaProduktet(el, document.getElementById("kerko").value);
+  const rifresko = () => faqjaProduktet(el, el.querySelector("#kerko").value);
+  el.querySelector("#csv").onclick = (e) => shkarkoCsv(e.currentTarget, "produktet", {kerko: el.querySelector("#kerko").value.trim()});
   const veprim = async (fn, mesazhi) => {
     try { await fn(); njofto(mesazhi); rifresko(); } catch (err) { njofto(err.message, true); }
   };
-  document.getElementById("kerko").onchange = rifresko;
+  el.querySelector("#kerko").oninput = (e) => {
+    const kerkimi = e.target.value.trim().toLowerCase();
+    el.querySelectorAll("#lista-produkteve tr").forEach((r) => {
+      if (r.rowIndex) r.hidden = ![r.cells[0], r.cells[1]].some((q) => q.textContent.toLowerCase().includes(kerkimi));
+    });
+  };
+  if (kerko) el.querySelector("#kerko").dispatchEvent(new Event("input"));
   if (mundMenaxhoje()) document.getElementById("shto").onclick = () => formaProduktit(kategorite, null, rifresko);
 
-  el.querySelectorAll("[data-shit]").forEach((b) => (b.onclick = () => {
-    const sasia = Number(prompt("Sa copë?", "1"));
-    if (sasia) veprim(() => api("/shitjet", {metoda: "POST", trupi: {produkt_id: Number(b.dataset.shit), sasia}}), "Shitja u regjistrua");
-  }));
-  el.querySelectorAll("[data-furnizo]").forEach((b) => (b.onclick = () => {
-    const sasia = Number(prompt("Sa copë hynë në depo?", "10"));
-    if (sasia) veprim(() => api(`/produktet/${b.dataset.furnizo}/furnizim`, {metoda: "POST", trupi: {sasia}}), "Stoku u shtua");
-  }));
+  el.querySelectorAll("[data-shit]").forEach((b) => (b.onclick = () => formaShitjes(rifresko, b.dataset.shit)));
+  el.querySelectorAll("[data-furnizo]").forEach((b) => (b.onclick = () => formaFurnizimit(rifresko, b.dataset.furnizo)));
   el.querySelectorAll("[data-ndrysho]").forEach((b) => (b.onclick = () =>
     formaProduktit(kategorite, produktet.find((p) => p.id == b.dataset.ndrysho), rifresko)));
   el.querySelectorAll("[data-fshij]").forEach((b) => (b.onclick = () => {
@@ -226,18 +288,113 @@ function formaProduktit(kategorite, p, pasRuajtjes) {
   };
 }
 
+// ---------- Historiku i furnizimeve ----------
+
+async function faqjaFurnizimet(el) {
+  const [produktet, furnitoret] = await Promise.all([api("/produktet"), api("/furnitoret")]);
+  el.innerHTML = `
+    <div class="kreu">
+      <h2>Furnizimet</h2>
+      <div class="butonat">
+        <button class="dyte" id="csv">Eksporto CSV</button>
+        <button id="furnizo">+ Furnizim i ri</button>
+      </div>
+    </div>
+    ${mundMenaxhoje() ? "" : '<p class="zbehur">Këtu shfaqen vetëm furnizimet e tua.</p>'}
+    <form class="rresht" id="filtrat-furnizime">
+      <label>Produkti <select name="produkt_id"><option value="">Të gjitha produktet</option>
+        ${opsionetProdukteve(produktet)}
+      </select></label>
+      <label>Furnitori <select name="furnitor_id"><option value="">Të gjithë furnitorët</option>
+        ${furnitoret.map((f) => `<option value="${f.id}">${esc(f.emri)}</option>`).join("")}
+      </select></label>
+      <label>Nga <input type="date" name="nga"></label>
+      <label>Deri <input type="date" name="deri"></label>
+      <button>Filtro</button>
+      <button type="reset" class="dyte">Pastro filtrat</button>
+    </form>
+    <div class="karta historiku" id="hyrjet" aria-live="polite"></div>`;
+  const forma = el.querySelector("#filtrat-furnizime");
+  const hyrjet = el.querySelector("#hyrjet");
+  let filtrat = {};
+  el.querySelector("#furnizo").onclick = () => formaFurnizimit(() => ngarko(1), filtrat.produkt_id);
+  el.querySelector("#csv").onclick = (e) => shkarkoCsv(e.currentTarget, "furnizimet", filtrat);
+
+  async function ngarko(faqja) {
+    hyrjet.textContent = "Duke u ngarkuar…";
+    try {
+      const r = await api("/furnizimet?" + new URLSearchParams({...filtrat, faqja}));
+      const faqet = Math.ceil(r.totali.numri / r.per_faqe);
+      if (!r.furnizimet.length) {
+        hyrjet.textContent = "Nuk u gjet asnjë furnizim.";
+        return;
+      }
+      hyrjet.innerHTML = `
+        <h3>${numer(r.totali.numri)} ${r.totali.numri === 1 ? "furnizim" : "furnizime"} · ${numer(r.totali.njesite)} njësi</h3>
+        <table>
+          <thead><tr><th>Data dhe ora</th><th>SKU</th><th>Produkti</th><th>Furnitori</th><th class="num">Sasia</th><th>Regjistruar nga</th></tr></thead>
+          <tbody>${r.furnizimet.map((f) => `<tr>
+            <td data-etiketa="Data dhe ora">${data(f.data)}</td>
+            <td data-etiketa="SKU">${esc(f.sku)}</td>
+            <td data-etiketa="Produkti">${esc(f.produkti)}</td>
+            <td data-etiketa="Furnitori">${esc(f.furnitori || "—")}</td>
+            <td data-etiketa="Sasia" class="num">${numer(f.sasia)}</td>
+            <td data-etiketa="Regjistruar nga">${esc(f.perdoruesi)}</td></tr>`).join("")}</tbody>
+        </table>`;
+      if (faqet > 1) {
+        hyrjet.insertAdjacentHTML("beforeend", `
+          <div class="faqet">
+            <button class="dyte" id="para" ${faqja === 1 ? "disabled" : ""}>Më parë</button>
+            Faqja ${faqja} nga ${faqet}
+            <button class="dyte" id="pas" ${faqja === faqet ? "disabled" : ""}>Më tej</button>
+          </div>`);
+        hyrjet.querySelector("#para").onclick = () => ngarko(faqja - 1);
+        hyrjet.querySelector("#pas").onclick = () => ngarko(faqja + 1);
+      }
+    } catch (err) {
+      hyrjet.textContent = err.message;
+    }
+  }
+
+  forma.onsubmit = (e) => {
+    e.preventDefault();
+    filtrat = Object.fromEntries([...new FormData(forma)].filter(([, v]) => v));
+    ngarko(1);
+  };
+  forma.onreset = () => { filtrat = {}; ngarko(1); };
+  await ngarko(1);
+}
+
 // ---------- Shitjet dhe alarmet ----------
 
 async function faqjaShitjet(el) {
   const shitjet = await api("/shitjet");
+  const faturat = new Map();
+  for (const s of shitjet) {
+    if (!faturat.has(s.fatura)) faturat.set(s.fatura, {...s, artikujt: [], totali: 0});
+    const f = faturat.get(s.fatura);
+    f.artikujt.push(s);
+    f.totali += Math.round(s.vlera * 100);
+  }
   el.innerHTML = `
-    <h2>Shitjet e fundit</h2>
-    <p class="zbehur">${mundMenaxhoje() ? "Të gjitha shitjet." : "Vetëm shitjet e tua."} Shitje e re: faqja Produktet → Shit.</p>
-    <div class="karta"><table>
-      <tr><th>Data</th><th>Fatura</th><th>Produkti</th><th class="num">Sasia</th><th class="num">Vlera</th><th>Burimi</th><th>Shitësi</th></tr>
-      ${shitjet.map((s) => `<tr><td>${data(s.data)}</td><td>${esc(s.fatura)}</td><td>${esc(s.produkti)}</td>
-        <td class="num">${s.sasia}</td><td class="num">${euro(s.vlera)}</td><td>${esc(s.burimi)}</td><td>${esc(s.shitesi)}</td></tr>`).join("")}
-    </table></div>`;
+    <div class="kreu">
+      <h2>Shitjet</h2>
+      <div class="butonat">
+        <button class="dyte" id="csv">Eksporto CSV</button>
+        <button id="fatura">+ Shitje e re</button>
+      </div>
+    </div>
+    <p class="zbehur">${mundMenaxhoje() ? "50 faturat e fundit." : "50 faturat e tua të fundit."} CSV përfshin të gjithë historikun e lejuar.</p>
+    <div class="karta historiku"><table>
+      <thead><tr><th>Data dhe ora</th><th>Fatura</th><th>Artikujt</th><th class="num">Totali</th><th>Burimi</th><th>Shitësi</th></tr></thead>
+      <tbody>${[...faturat.values()].map((f) => `<tr>
+        <td data-etiketa="Data dhe ora">${data(f.data)}</td><td data-etiketa="Fatura">${esc(f.fatura)}</td>
+        <td data-etiketa="Artikujt"><div>${f.artikujt.map((s) => `<div>${s.sasia} × ${esc(s.produkti)} · ${euro(s.vlera)}</div>`).join("")}</div></td>
+        <td data-etiketa="Totali" class="num"><b>${euro(f.totali / 100)}</b></td>
+        <td data-etiketa="Burimi">${esc(f.burimi)}</td><td data-etiketa="Shitësi">${esc(f.shitesi || "—")}</td></tr>`).join("")}</tbody>
+    </table>${faturat.size ? "" : "<p class='zbehur'>Nuk ka shitje të regjistruara.</p>"}</div>`;
+  el.querySelector("#fatura").onclick = () => formaShitjes(() => faqjaShitjet(el));
+  el.querySelector("#csv").onclick = (e) => shkarkoCsv(e.currentTarget, "shitjet");
 }
 
 async function faqjaAlarmet(el) {
@@ -273,10 +430,10 @@ async function faqjaParashikimi(el) {
     </div>
     <div class="dy">
       <div class="karta"><h3>Sa duhet porositur</h3><table>
-        <tr><th>Produkti</th><th>ABC</th><th class="num">Stoku</th><th class="num">Parashikimi 28 ditë</th><th class="num">Porosit</th></tr>
+        <tr><th>Produkti</th><th>ABC</th><th class="num">Stoku</th><th class="num">Pragu</th><th class="num">Parashikimi 28 ditë</th><th class="num">Porosit</th></tr>
         ${r.produktet.map((p) => `<tr><td>${esc(p.emri)}</td><td><span class="etiketa">${p.klasa_abc}</span></td>
-          <td class="num">${p.stoku}</td><td class="num">${p.sasia_28}</td>
-          <td class="num"><b>${p.rekomandimi || "–"}</b></td></tr>`).join("")}
+          <td class="num">${p.stoku}</td><td class="num">${p.pragu_min}</td><td class="num">${p.sasia_28}</td>
+          <td class="num"><b>${p.rekomandimi}</b></td></tr>`).join("")}
       </table></div>
       <div class="karta"><h3>Blihen bashkë (FP-Growth)</h3><table>
         <tr><th>Kush blen</th><th>blen edhe</th><th class="num">Gjasa</th></tr>

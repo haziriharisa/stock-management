@@ -32,13 +32,49 @@ class Produkti(BaseModel):
         return v.upper() if isinstance(v, str) else v
 
 
+class Furnitori(BaseModel):
+    emri: str = Field(min_length=2, max_length=100)
+    email: str = Field(max_length=254, pattern=r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+    telefoni: str = Field(max_length=30, pattern=r"^\+?[0-9][0-9 ()-]*$")
+    adresa: str = Field(min_length=2, max_length=200)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def hiq_hapesirat(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("email")
+    @classmethod
+    def normalizo_email(cls, v):
+        return v.lower()
+
+    @field_validator("telefoni")
+    @classmethod
+    def kontrollo_telefonin(cls, v):
+        if not 7 <= sum(c.isdigit() for c in v) <= 15:
+            raise ValueError("Numri i telefonit duhet të ketë 7 deri në 15 shifra")
+        return v
+
+
 class Furnizimi(BaseModel):
     sasia: int = Field(gt=0, le=100_000)
+    furnitor_id: int | None = Field(default=None, gt=0)
 
 
-class Shitja(BaseModel):
+class Shitja(BaseModel, extra="forbid"):
     produkt_id: int = Field(gt=0)
     sasia: int = Field(gt=0, le=1000)
+
+
+class Fatura(BaseModel, extra="forbid"):
+    artikujt: list[Shitja] = Field(min_length=1)
+
+    @field_validator("artikujt")
+    @classmethod
+    def pa_perseritje(cls, artikujt):
+        if len({a.produkt_id for a in artikujt}) != len(artikujt):
+            raise ValueError("Për të njëjtin produkt ndrysho sasinë në një rresht të vetëm")
+        return artikujt
 
 
 class PerdoruesiRi(BaseModel):

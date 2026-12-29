@@ -65,3 +65,10 @@ def lejo(*rolet: str):
             raise HTTPException(403, "Roli juaj nuk e lejon këtë veprim")
         return perdoruesi
     return kontrollo
+
+
+# Kush çfarë mund të bëjë (matrica e privilegjeve)
+MENAXHIMI = lejo(ADMIN, MENAXHER)                   # produktet, paneli, analizat
+FURNIZIMI = lejo(ADMIN, MENAXHER, DEPOIST)          # pranimi i mallit në depo
+SHITJA = lejo(ADMIN, MENAXHER, PUNONJES)            # regjistrimi i shitjeve
+VETEM_ADMINI = lejo(ADMIN)                          # përdoruesit

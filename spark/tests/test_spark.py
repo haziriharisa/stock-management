@@ -8,7 +8,7 @@ import pytest
 from pyspark.sql import SparkSession
 
 from etl import KOLONAT, pastro
-from ml import HORIZONTI, klasa_abc, parashiko, rekomandimi
+from ml import HORIZONTI, klasa_abc, parashiko
 
 
 @pytest.fixture(scope="module")
@@ -48,11 +48,6 @@ def test_klasa_abc():
     # 80 + 15 + 4 + 1 = 100 → A, B, C, C ; produkti pa të ardhura → C
     te_ardhurat = pd.Series({1: 80.0, 2: 15.0, 3: 4.0, 4: 1.0, 5: 0.0})
     assert klasa_abc(te_ardhurat).tolist() == ["A", "B", "C", "C", "C"]
-
-
-def test_rekomandimi():
-    assert rekomandimi(40.2, pragu=10, stoku=20) == 31      # 40.2 + 10 − 20 → 31 (rrumbullakim lart)
-    assert rekomandimi(5, pragu=10, stoku=100) == 0         # stok i mjaftueshëm → 0
 
 
 def test_parashikimi_kap_kerkesen_e_qendrueshme():

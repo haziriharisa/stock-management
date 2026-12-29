@@ -12,7 +12,9 @@ docker compose up -d --build     # nis gjithçka
 docker compose logs -f spark     # prit "Përpunimi përfundoi." (rreth 1 minutë), pastaj Ctrl+C
 ```
 
-Hape <http://localhost:8080>. Dokumentacioni i API-së: <http://localhost:8080/docs>.
+Nëse ke një instalim të mëparshëm, ruaj skedarin `.env` dhe volumin e PostgreSQL. Nis sërish shërbimet me `docker compose up -d --build`. API-ja përditëson skemën në nisje. Hyrjet e regjistruara më herët ruhen me fushën e furnitorit bosh. Kur krijohet tabela e furnitorëve shtohen pesë shembuj me kontakte sintetike.
+
+Porta përcaktohet nga `WEB_PORT` në `.env`. Si parazgjedhje, faqja hapet në <http://localhost:8080> dhe dokumentacioni në <http://localhost:8080/docs>. Nëse porta 8080 është e zënë, cakto `WEB_PORT=8081`, ekzekuto `docker compose up -d` dhe hap <http://localhost:8081>.
 
 | Përdoruesi | Roli | Çfarë mund të bëjë |
 |---|---|---|
@@ -27,7 +29,9 @@ Fjalëkalimet janë në skedarin `.env` (`DEMO_PASSWORD_ADMIN`, `DEMO_PASSWORD_M
 |---|---|---|---|---|
 | Sheh produktet dhe alarmet | ✔ | ✔ | ✔ | ✔ |
 | Shton, ndryshon, fshin produkte | ✔ | ✔ | | |
+| Menaxhon furnitorët | ✔ | ✔ | | |
 | Furnizon stokun | ✔ | ✔ | | ✔ |
+| Historiku i furnizimeve | të gjitha | të gjitha | | vetëm të vetat |
 | Regjistron shitje | ✔ | ✔ | ✔ | |
 | Paneli, parashikimi, importet | ✔ | ✔ | | |
 | Menaxhon përdoruesit | ✔ | | | |
@@ -47,13 +51,25 @@ Fjalëkalimet janë në skedarin `.env` (`DEMO_PASSWORD_ADMIN`, `DEMO_PASSWORD_M
 ```
 
 1. **Batch (Spark):** lexon CSV-të nga `data/`, i pastron (validim, normalizim, deduplikim) dhe i ngarkon në bazë. Pastaj gjen produktet që blihen bashkë (FP-Growth) dhe trajnon modelin e parashikimit.
-2. **Stream (Kafka):** çdo shitje ose furnizim dërgon një ngjarje. Konsumatori e lexon dhe hap alarm kur stoku bie nën pragun minimal.
-3. **API + ndërfaqja:** CRUD për produktet, shitjet, paneli me grafikë dhe filtra, rezultatet e ML-së.
+2. **Stream (Kafka):** çdo shitje ose furnizim dërgon një ngjarje. Konsumatori hap alarm kur stoku është në pragun minimal ose më poshtë. E mbyll kur stoku e kalon pragun. Ai rikontrollon edhe gjithë stokun çdo 30 sekonda.
+3. **API dhe ndërfaqja** llogarisin porosinë nga parashikimi 28-ditor, pragu minimal dhe stoku aktual. Pas shitjes ose furnizimit, rihap *Parashikimi* për të parë sasinë e re. Paneli rifreskon numrin e alarmeve çdo 5 sekonda.
+
+## Përdorimi
+
+- **Paneli** paraqet numrin e produkteve, njësitë, vlerën e stokut në euro, produktet pa stok dhe sasinë sipas kategorive. Filtrat e periudhës dhe kategorisë zbatohen vetëm te seksioni i shitjeve.
+- **Furnitorët** mund të kërkohen, shtohen, ndryshohen dhe fshihen nga menaxheri e administratori. Furnitorët me hyrje të regjistruara mbrohen nga fshirja.
+- **Furnizimet** regjistrohen nga *Produktet → Furnizo* ose *Furnizimet → Furnizim i ri*. Furnitori është opsional. Depoisti mund të zgjedhë furnitorin me emër dhe sheh vetëm furnizimet e veta.
+- **Shitjet** regjistrohen nga *Produktet → Shit* ose *Shitjet → Shitje e re*. Zgjidh produktin dhe sasinë, pastaj *Shto produkt* për artikullin tjetër. Me *Ruaj* regjistrohet një faturë e përbashkët. Nëse mungon stoku për një artikull, anulohet e gjithë fatura.
+- **Eksporto CSV** shkarkon produktet sipas kërkimit, furnizimet sipas filtrave të zbatuar ose të gjitha shitjet që lejon roli. Eksporti përfshin edhe faqet e tjera. Artikujt e së njëjtës faturë kanë të njëjtin numër dhe nga një rresht në CSV.
+
+Për të përfshirë faturat e reja në analizën *Blihen bashkë*, ekzekuto `docker compose run --rm spark`. FP-Growth shfaq vetëm lidhjet që kalojnë pragjet statistikore.
 
 ## Struktura
 
 ```
-api/app/main.py            të gjitha rrugët e API-së (HTTP → SQL)
+api/app/main.py            nisja e aplikacionit, trajtimi i gabimeve dhe regjistrimi i rrugëve
+api/app/routes/            produktet, furnizimet, furnitorët, shitjet, raportet, përdoruesit
+api/app/eksporti.py         raportet CSV në UTF-8
 api/app/auth.py            fjalëkalimet, JWT, rolet
 api/app/schemas.py         validimi i të dhënave hyrëse
 api/app/skema.sql          tabelat, çelësat, kufizimet, indekset
@@ -61,10 +77,10 @@ api/app/te_dhenat.sql      kategoritë dhe produktet fillestare
 api/app/kafka_ngjarjet.py  dërgimi i ngjarjeve në Kafka
 api/app/consumer.py        konsumatori i Kafka-s → alarmet
 api/app/matja.py           matja e performancës (me/pa indeks)
-api/app/static/            ndërfaqja: index.html, app.js, style.css
-api/tests/test_api.py      22 teste të API-së
+api/app/static/            ndërfaqja, formularët e shitjeve dhe furnizimeve, furnitorët
+api/tests/test_api.py      38 teste të API-së
 spark/etl.py               ETL me Spark + FP-Growth
-spark/ml.py                parashikimi, klasifikimi ABC, rekomandimi
+spark/ml.py                parashikimi i kërkesës, klasifikimi ABC
 spark/gjenero.py           gjeneratori i të dhënave sintetike
 spark/run.py               rendi i hapave të përpunimit
 spark/tests/test_spark.py  testet e ETL-së dhe ML-së
@@ -91,8 +107,8 @@ Versionet e sakta të paketave: `api/requirements.txt` dhe `spark/requirements.t
 ## Testet dhe matjet
 
 ```bash
-docker compose -f docker-compose.test.yml run --rm --build api-teste     # 22 teste të API-së
-docker compose -f docker-compose.test.yml run --rm --build spark-teste   # 5 teste të Spark/ML
+docker compose -f docker-compose.test.yml run --rm --build api-teste     # 38 teste të API-së
+docker compose -f docker-compose.test.yml run --rm --build spark-teste   # 4 teste të Spark/ML
 docker compose exec api python -m app.matja                              # koha e pyetjes me dhe pa indeks
 ```
 

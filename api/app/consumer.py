@@ -14,6 +14,7 @@ from app.db import lidhu
 from app.kafka_ngjarjet import TEMA
 
 log = logging.getLogger("konsumatori")
+INTERVALI_SEKONDA = 30
 
 
 def kontrollo_stokun(conn: psycopg.Connection, produkt_id: int) -> str:
@@ -31,7 +32,7 @@ def kontrollo_stokun(conn: psycopg.Connection, produkt_id: int) -> str:
 
 
 def kontrollo_te_gjitha(conn: psycopg.Connection) -> None:
-    """Në nisje kontrollohen të gjitha produktet: kështu nuk humbet asgjë nëse Kafka ka qenë jashtë funksionit."""
+    """Krahason alarmet me stokun aktual edhe kur mungon një ngjarje."""
     for r in conn.execute("SELECT id FROM produktet").fetchall():
         kontrollo_stokun(conn, r["id"])
 
@@ -52,7 +53,16 @@ def main() -> None:
                          "topic.metadata.refresh.interval.ms": 5000})    # e gjen shpejt temën kur krijohet
     consumer.subscribe([TEMA])
     log.info("duke dëgjuar temën %s", TEMA)
+    degjo(consumer, conn)
+
+
+def degjo(consumer, conn):
+    kontrolli_tjeter = time.monotonic() + INTERVALI_SEKONDA
     while True:
+        # Kontrollo edhe nëse nuk vijnë mesazhe ose Kafka jep gabime.
+        if time.monotonic() >= kontrolli_tjeter:
+            kontrollo_te_gjitha(conn)
+            kontrolli_tjeter = time.monotonic() + INTERVALI_SEKONDA
         msg = consumer.poll(1.0)
         if msg is None:
             continue

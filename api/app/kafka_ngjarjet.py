@@ -11,8 +11,7 @@ _producer: Producer | None = None
 
 
 def dergo(lloji: str, produkt_id: int, sasia: int, stoku: int) -> None:
-    """Nëse Kafka nuk punon, shitja NUK dështon: ngjarja humbet, por konsumatori
-    e kontrollon gjithë stokun sa herë niset, prandaj alarmi nuk humbet përgjithmonë."""
+    """Shitja ruhet edhe kur Kafka nuk punon. Konsumatori rikontrollon periodikisht stokun."""
     global _producer
     adresa = os.environ.get("KAFKA_BOOTSTRAP")
     if not adresa:          # në teste Kafka është e çaktivizuar

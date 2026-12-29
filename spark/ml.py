@@ -1,9 +1,7 @@
 """Machine Learning me scikit-learn:
 1. PARASHIKIMI: sa njësi do të shitet secili produkt në 28 ditët e ardhshme (regresion linear).
 2. KLASIFIKIMI ABC: A = produktet që sjellin 80% të të ardhurave, B = 15% e radhës, C = pjesa tjetër.
-3. REKOMANDIMI: sa të porositen = parashikimi + pragu minimal − stoku aktual.
 """
-import math
 
 import numpy as np
 import pandas as pd
@@ -66,27 +64,22 @@ def klasa_abc(te_ardhurat: pd.Series) -> pd.Series:
     return pd.Series(klasat, index=renditura.index).reindex(te_ardhurat.index)
 
 
-def rekomandimi(parashikimi: float, pragu: int, stoku: int) -> int:
-    return max(0, math.ceil(parashikimi + pragu - stoku))
-
-
 def ekzekuto(conn: psycopg.Connection) -> dict:
-    produktet = pd.DataFrame(conn.execute("SELECT id, stoku, pragu_min FROM produktet ORDER BY id").fetchall())
+    produktet = [r["id"] for r in conn.execute("SELECT id FROM produktet ORDER BY id")]
     shitjet = pd.DataFrame(conn.execute("""
         SELECT produkt_id, data::date AS dita, SUM(sasia) AS sasia, SUM(sasia * cmimi)::float AS vlera
         FROM shitjet WHERE data < current_date GROUP BY 1, 2""").fetchall())
     if shitjet.empty:
         raise ValueError("Nuk ka shitje për trajnim")
 
-    parashikimi, metrikat = parashiko(tabela_ditore(shitjet, produktet["id"].tolist()))
-    te_ardhurat = shitjet.groupby("produkt_id")["vlera"].sum().reindex(produktet["id"]).fillna(0)
+    parashikimi, metrikat = parashiko(tabela_ditore(shitjet, produktet))
+    te_ardhurat = shitjet.groupby("produkt_id")["vlera"].sum().reindex(produktet).fillna(0)
     abc = klasa_abc(te_ardhurat)
 
     with conn.transaction():
         conn.execute("DELETE FROM parashikimet")
-        for p, sasia in zip(produktet.itertuples(), parashikimi):
-            conn.execute("""INSERT INTO parashikimet (produkt_id, sasia_28, rekomandimi, klasa_abc)
-                            VALUES (%s, %s, %s, %s)""",
-                         (p.id, round(float(sasia), 1), rekomandimi(sasia, p.pragu_min, p.stoku), abc[p.id]))
+        for produkt_id, sasia in zip(produktet, parashikimi):
+            conn.execute("""INSERT INTO parashikimet (produkt_id, sasia_28, klasa_abc)
+                            VALUES (%s, %s, %s)""", (produkt_id, round(float(sasia), 1), abc[produkt_id]))
     metrikat["klasat_abc"] = abc.value_counts().sort_index().to_dict()
     return metrikat
